@@ -1,0 +1,62 @@
+name: Personal Finance CI/CD
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Сборка и тестирование
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить исходный код
+        uses: actions/checkout@v7
+
+      - name: Установить JDK 26 и настроить кэш Maven
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '26'
+          cache: maven
+          cache-dependency-path: pom.xml
+
+      - name: Запустить тесты и собрать JAR
+        run: mvn --batch-mode --no-transfer-progress clean verify
+
+      - name: Сохранить исполняемый JAR
+        uses: actions/upload-artifact@v7
+        with:
+          path: target/personal-finance.jar
+          archive: false
+          if-no-files-found: error
+
+      - name: Сохранить отчёт о покрытии кода
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: error
+
+  release:
+    name: Публикация в GitHub Releases
+    needs: build
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Скачать проверенный JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: personal-finance.jar
+
+      - name: Создать релиз с JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" personal-finance.jar \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
